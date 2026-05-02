@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package banking;
+
+// -----------------------------------------------------------------------------
+// SERVICE DEFINITION
+// -----------------------------------------------------------------------------
+service BankingService {
+    // --- Client Interface ---
+    // Used for Balance Checks (Read-Only)
+    rpc PrintBalance (BalanceRequest) returns (BalanceResponse);
+    
+    // Used for submitting Transactions (Read-Write) & Commands (FAIL/RECOVER)
+    rpc SubmitTransaction (TransactionRequest) returns (TransactionResponse);
+
+    // Used for Benchmarking: Dumps all modified data items
+    rpc PrintDB (Empty) returns (DatastoreResponse);
+
+    // Used for Debugging: Dumps View Change/Leader Election logs (Mandatory Requirement)
+    rpc PrintView (Empty) returns (ViewResponse);
+
+    // --- Intra-Shard Consensus (Paxos) ---
+    rpc PaxosPropose (PaxosMessage) returns (PaxosResponse);
+    rpc PaxosAccept (PaxosMessage) returns (PaxosResponse);
+    rpc PaxosDecide (PaxosMessage) returns (Empty);
+
+    // --- Inter-Shard Coordination (2PC) ---
+    // Phase 1
+    rpc TwoPCPrepare (TwoPCRequest) returns (TwoPCResponse);
+    // Phase 2
+    rpc TwoPCCommit (TwoPCRequest) returns (TwoPCResponse);
+    rpc TwoPCAbort (TwoPCRequest) returns (TwoPCResponse);
+}
+
+message Empty {}
+
+// -----------------------------------------------------------------------------
+// MESSAGES
+// -----------------------------------------------------------------------------
+
+message BalanceRequest {
+    int32 client_id = 1;
+}
+
+message BalanceResponse {
+    int32 node_id = 1;
+    int32 balance = 2;
+}
+
+message TransactionRequest {
+    int32 set_id = 1;
+    string type = 2; // "BALANCE", "TRANSFER", "FAIL", "RECOVER", "FLUSH"
+    int32 sender_id = 3;
+    int32 receiver_id = 4;
+    int32 amount = 5;
+    string target_node = 6; // Used for F(n) commands
+}
+
+message TransactionResponse {
+    bool success = 1;
+    string message = 2;
+}
+
+// Wrapper for Paxos communication
+message PaxosMessage {
+    string type = 1; // "ACCEPT"
+    int32 ballot_num = 2;
+    int32 sequence_num = 3;
+    int32 sender_id = 4;
+    TransactionRequest value = 5; // The transaction payload
+    string log_type = 6; // "STANDARD", "2PC_PREPARE", "2PC_COMMIT", "2PC_ABORT"
+}
+
+message PaxosResponse {
+    bool ack = 1;
+    int32 highest_ballot = 2;
+    int32 highest_sequence = 3;
+}
+
+// Wrapper for 2PC communication
+message TwoPCRequest {
+    int32 transaction_id = 1;
+    int32 sender_cluster = 2;
+    TransactionRequest tx = 3;
+}
+
+message TwoPCResponse {
+    bool vote_yes = 1; // True = YES, False = NO/ABORT
+    string message = 2;
+}
+
+// Messages for PrintDB (Benchmarking)
+message DatastoreEntry {
+    int32 client_id = 1;
+    int32 balance = 2;
+}
+
+message DatastoreResponse {
+    int32 node_id = 1;
+    repeated DatastoreEntry entries = 2;
+}
+
+// Messages for PrintView (Leader Election Logs)
+message ViewResponse {
+    int32 node_id = 1;
+    repeated string view_log = 2;
+}
